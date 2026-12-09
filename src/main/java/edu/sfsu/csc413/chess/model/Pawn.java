@@ -2,7 +2,6 @@ package edu.sfsu.csc413.chess.model;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * The pawn — the piece that breaks every rule the others follow.
@@ -15,9 +14,9 @@ import java.util.Objects;
  * the irregular case costs one class, not a special case in every method that
  * touches a piece.
  *
- * <p>En passant is not handled here. Like castling, it depends on the previous
- * move rather than on the current board, so it waits for Week 15 when
- * {@code Game} owns the move history.
+ * <p>M8: en passant is handled here too. It depends on the previous move, but
+ * the board now remembers the one fact it needs (the en passant square), so
+ * this class still only needs the board.
  */
 public class Pawn extends Piece {
 
@@ -32,52 +31,69 @@ public class Pawn extends Piece {
 
     @Override
     public List<Move> pseudoLegalMoves(Board board, Position from) {
-        /*
-            firstly, initialize an array list that returns all the moves a pawn can
-            make from its current position
-         */
         List<Move> moves = new ArrayList<>();
-        int forward = color() == Color.WHITE ? 1 : -1;
-        int startRank = color() == Color.WHITE ? 1 : 6;
-        int promotionRank = color() == Color.WHITE ? 7 : 0;
+        int dir = color().pawnDirection(); // +1 for white, -1 for black
 
-        /*
-            pawns have the option to either move one or two squares forward
-            at the very start of a chess game when they're at their starting
-            position, first check to see if the empty space exists in front
-            of the pawn so it can move forward
-         */
-        Position oneStep = from.offsetOrNull(0, forward);
-        if(oneStep != null && board.pieceAt(oneStep) == null){
-            addArrivals(moves, from, oneStep, null, promotionRank);
+        // move 1 forward (has to be empty)
+        Position ahead = from.offsetOrNull(0, dir);
+        if (ahead != null && board.isEmpty(ahead)) {
+            if (ahead.rank() == color().promotionRank()) {
+                addPromotions(moves, from, ahead, null);
+            } else {
+                moves.add(Move.quiet(from, ahead, this));
+            }
 
-            if(from.rank() == startRank){
-                Position twoForward = from.offsetOrNull(0, 2 * forward);
-                if(twoForward != null && board.pieceAt(twoForward) == null){
-                    moves.add(Move.quiet(from,twoForward, this));
+            // move 2 forward on the first move, both squares need to be empty
+            // (this is inside the if so it can't jump over a piece)
+            if (from.rank() == color().pawnStartRank()) {
+                Position twoAhead = from.offsetOrNull(0, dir * 2);
+                if (twoAhead != null && board.isEmpty(twoAhead)) {
+                    moves.add(Move.quiet(from, twoAhead, this));
                 }
             }
         }
 
-        /*
-            pawns can attack diagonally, -1 and 1 are the diagonal spaces on the
-            board. the for loop checks to see if there are any pieces diagonal to
-            the pawn that the pawn can attack. if the pawn can attack diagonally, it
-            takes over the last piece that was there. unless it was null, it can only
-            move forward
-         */
-        for(int fileDelta : new int[] {-1, 1}){
-            Position diagonal = from.offsetOrNull(fileDelta, forward);
-            if(diagonal == null){
+        // captures: diagonal left and right, only if an enemy is there
+        int[] sides = {-1, 1};
+        for (int side : sides) {
+            Position diag = from.offsetOrNull(side, dir);
+            if (diag == null) {
                 continue;
             }
-            Piece occupant = board.pieceAt(diagonal);
-            if(occupant != null && occupant.color() != color()){
-                addArrivals(moves, from, diagonal, occupant, promotionRank);
+            Piece target = board.pieceAt(diag);
+            if (target != null && target.color() != color()) {
+                if (diag.rank() == color().promotionRank()) {
+                    addPromotions(moves, from, diag, target);
+                } else {
+                    moves.add(Move.capture(from, diag, this, target));
+                }
+            } else if (target == null && diag.equals(board.enPassantSquare())) {
+                addEnPassant(board, moves, from, diag);
             }
         }
 
         return moves;
+    }
+
+    /**
+     * M8: the board's en passant square is the one an enemy pawn just
+     * skipped, so that pawn is beside us, on our rank, in the target's file.
+     * The board clears the square after every other move, which is what
+     * makes this legal only on the very next move.
+     */
+    private void addEnPassant(Board board, List<Move> moves, Position from, Position to) {
+        Position besideUs = new Position(to.file(), from.rank());
+        Piece skipped = board.pieceAt(besideUs);
+        if (skipped != null && skipped.type() == PieceType.PAWN && skipped.color() != color()) {
+            moves.add(Move.enPassant(from, to, this, skipped));
+        }
+    }
+
+    // reaching the last rank = 4 moves (queen, rook, bishop, knight)
+    private void addPromotions(List<Move> moves, Position from, Position to, Piece captured) {
+        for (PieceType type : PROMOTION_CHOICES) {
+            moves.add(Move.promotion(from, to, this, captured, type));
+        }
     }
 
     /**
@@ -93,25 +109,9 @@ public class Pawn extends Piece {
      */
     @Override
     public boolean attacks(Board board, Position from, Position target) {
-        int forward = color() == Color.WHITE ? 1 : -1;
-        return Objects.equals(target, from.offsetOrNull(-1, forward))
-                || Objects.equals(target, from.offsetOrNull(1, forward));
-    }
-
-    /*
-        this is a helper method to add moves, based on whether the move reaches the
-        promotion rank is a regular move or an attack. when a pawn reaches the end of
-        the board it has the option to become either a queen, rook, bishop or knight
-     */
-    private void addArrivals(List<Move> moves, Position from, Position to, Piece captured, int lastRank){
-         if(to.rank() == lastRank){
-             for(PieceType promotesTo : PROMOTION_CHOICES){
-                 moves.add(Move.promotion(from, to, this, captured, promotesTo));
-             }
-         }else if (captured == null){
-             moves.add(Move.quiet(from, to, this));
-         }else{
-             moves.add(Move.capture(from, to, this, captured));
-         }
+        // just checks the shape, doesn't care if something is there or not
+        int fileDiff = Math.abs(target.file() - from.file());
+        int rankDiff = target.rank() - from.rank();
+        return fileDiff == 1 && rankDiff == color().pawnDirection();
     }
 }

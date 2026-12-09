@@ -40,10 +40,25 @@ public final class MoveGenerator {
      * and only here. {@code Game.legalMoves()} calls this and does not change
      * when it tightens.
      */
+    /*
+        M8: the two castling rules the filter below cannot see, because they are
+        about squares the king only passes through. Landing on an attacked
+        square is already caught by applying the move and asking isInCheck.
+     */
+    private static boolean castlingPathIsSafe(Board board, Move castle, Color color) {
+        Color enemy = color.opposite();
+        return !isAttacked(board, castle.from(), enemy)
+                && !isAttacked(board, castle.castlingRookTo(), enemy);
+    }
+
     public static List<Move> legalMoves(Board board, Color color) {
         List<Move> legal = new ArrayList<>();
 
         for(Move candidate : pseudoLegalMoves(board, color)){
+            // M8: a king may not castle out of check or across an attacked square.
+            if(candidate.isCastle() && !castlingPathIsSafe(board, candidate, color)){
+                continue;
+            }
             board.apply(candidate);
             boolean findKing = isInCheck(board, color);
             board.undo(candidate);
@@ -103,3 +118,4 @@ public final class MoveGenerator {
         return moves;
     }
 }
+

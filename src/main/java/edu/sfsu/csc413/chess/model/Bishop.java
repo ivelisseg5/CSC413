@@ -18,6 +18,6 @@ public class Bishop extends Piece {
 
     @Override
     public List<Move> pseudoLegalMoves(Board board, Position from) {
-        return steppingMoves(board, from, DIRECTIONS);
+        return slidingMoves(board, from, DIRECTIONS);
     }
 }
