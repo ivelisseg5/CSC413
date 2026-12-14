@@ -42,7 +42,7 @@ public class GameController {
      * view with {@link BoardView#start}.
      */
     public void start() {
-        view.showMessage("Type in a move. Otherwise, type in 'undo', 'moves' or 'quit'");
+        view.showMessage("Welcome to chess. " + game.sideToMove() + " moves first.");
         view.render(game);
         view.start(this);
     }
@@ -100,7 +100,7 @@ public class GameController {
         }
 
         if (move.isEmpty()){
-            view.showMessage("Not a legal move: '" + notation + "'");
+            view.showMessage("Not a legal move: '" + notation + "'.");
             return;
         }
 
